@@ -28,13 +28,13 @@ Follow this steps to capture and analyze a frame:
     - Set **Executable path**
     - Set **Working Directory**
     - Click **Launch**
-    ![How to launch the application?](ss1.png)
+    ![How to launch the application?](SS/ss1.png)
 
 
 3. **Capture a Frame**
     - After launching, click the **Capture Frame Immediately** option.
     - Then, select a frame from Captures Collected.
-    ![How to capture a frame?](ss2.png)
+    ![How to capture a frame?](SS/ss2.png)
 
 
 4. **Analyze the Frame**
@@ -68,7 +68,7 @@ Follow this steps to capture and analyze a frame:
         - In RenderDoc, when you click “Go” , You’ll be able to inspect the actual data inside your vertex buffers.
 
 
-        ![Pipeline stages for draw call (glDrawArrays(36))](ss3.png)
+        ![Pipeline stages for draw call (glDrawArrays(36))](SS/ss3.png)
 
     - **Vertex Shader(VS)**
 
@@ -90,7 +90,7 @@ Follow this steps to capture and analyze a frame:
 
             - VS output : The transformed positions and any per-vertex outputs produced by the shader.
 
-        ![VS Input and VS output](ss4.png)
+        ![VS Input and VS output](SS/ss4.png)
 
     - **Rasterizer**
 
@@ -119,7 +119,7 @@ Follow this steps to capture and analyze a frame:
 
         - In RenderDoc, the framebuffer tab and texture viewer allow you to inspect the final rendered output of a draw call.
 
-        ![Final rendered output of a draw call.](ss5.png)
+        ![Final rendered output of a draw call.](SS/ss5.png)
 
 
 ## Debugging with RenderDoc
@@ -128,7 +128,7 @@ Follow this steps to capture and analyze a frame:
 Upon launching the application, the visual result is clearly broken, as shown in the screenshot below.
 We will now use RenderDoc to inspect the frame and identify the exact cause of the bug.”
 
-![Broken Output](ss6.png)
+![Broken Output](SS/ss6.png)
 
 From the buffer initialization code, we observe that the VBO stores 36 vec4 positions followed immediately by 36 vec4 colors, giving a total of 72 entries.
 This is done using glBufferSubData, where the position data is written at offset 0 and the color data is written at offset sizeof(v_positions).
@@ -137,7 +137,7 @@ In RenderDoc, this memory layout is confirmed by inspecting the bound buffer in 
 Clicking Go reveals that the first 36 entries correspond to vertex coordinates, while the next 36 entries correspond to color values, exactly matching the CPU-side data layout.
 
 The buffer contents are shown in the screenshot below:
-![Buffer Data](ss8.png)
+![Buffer Data](SS/ss8.png)
 
 At this point, the raw buffer data itself looks correct, so the problem is not in how the vertex data is generated or uploaded. Since we are clearly providing the correct input data to the GPU, the next thing to verify is how this data is being interpreted by the vertex shader.
 
@@ -150,7 +150,7 @@ vColor (vertex colors)
 By checking this panel, we can confirm whether the attributes are reading from the correct buffer slot, with the correct offset and stride, or whether both attributes are mistakenly reading from the same region of the buffer.
 
 The screenshot below shows the Vertex Attribute Formats panel from RenderDoc for the selected draw call. This view lists the buffer slot, format, stride, and offset used for each vertex attribute. By inspecting these values for vPosition and vColor, we can verify whether each attribute is sourcing data from the correct region of the vertex buffer.
-![VS input](ss9.png)
+![VS input](SS/ss9.png)
 
 From the screenshot, we can clearly identify the root cause of the broken output.
 Both vertex attributes vPosition and vColor are bound to the same buffer slot and the same offset (0).
@@ -160,7 +160,7 @@ By using an offset of 0 for both attributes, the GPU ends up reading position da
 
 As a result, the vertex shader receives incorrect color values, which leads to the distorted and unexpected visual output seen earlier.
 
-![code image](ss10.png)
+![code image](SS/ss10.png)
 
 So, from the above screenshot, can we guess what the correct BUFFER_OFFSET for vColor should be?
 
@@ -177,4 +177,14 @@ Upon inspection in RenderDoc, vColor is now bound to the correct offset in the v
 
 The rendered output is now correct, as shown in the screenshot below, confirming that the bug has been successfully fixed.
 
-![Final output](ss11.png)
+![Final output](SS/ss11.png)
+
+---
+
+## Conclusion
+
+Using RenderDoc, we were able to systematically debug the rendering issue by inspecting the vertex buffer contents and the vertex attribute bindings. Although the buffer data itself was correct, the Vertex Attribute Formats panel revealed that both `vPosition` and `vColor` were incorrectly bound to the same offset.
+
+By correcting the buffer offset for `vColor` to `sizeof(v_positions)`, we ensured that each attribute read from the appropriate region of the VBO. After applying this fix and verifying it in RenderDoc, the cube rendered correctly again.
+
+This demonstrates how RenderDoc can be used as a powerful tool to diagnose subtle GPU pipeline bugs that are difficult to catch through code inspection alone.
