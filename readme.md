@@ -120,3 +120,61 @@ Follow this steps to capture and analyze a frame:
         - In RenderDoc, the framebuffer tab and texture viewer allow you to inspect the final rendered output of a draw call.
 
         ![Final rendered output of a draw call.](ss5.png)
+
+
+## Debugging with RenderDoc
+
+“We originally had a working OpenGL program, but after introducing a small change, the rendering output became incorrect.
+Upon launching the application, the visual result is clearly broken, as shown in the screenshot below.
+We will now use RenderDoc to inspect the frame and identify the exact cause of the bug.”
+
+![Broken Output](ss6.png)
+
+From the buffer initialization code, we observe that the VBO stores 36 vec4 positions followed immediately by 36 vec4 colors, giving a total of 72 entries.
+This is done using glBufferSubData, where the position data is written at offset 0 and the color data is written at offset sizeof(v_positions).
+
+In RenderDoc, this memory layout is confirmed by inspecting the bound buffer in the Buffers panel.
+Clicking Go reveals that the first 36 entries correspond to vertex coordinates, while the next 36 entries correspond to color values, exactly matching the CPU-side data layout.
+
+The buffer contents are shown in the screenshot below:
+![Buffer Data](ss8.png)
+
+At this point, the raw buffer data itself looks correct, so the problem is not in how the vertex data is generated or uploaded. Since we are clearly providing the correct input data to the GPU, the next thing to verify is how this data is being interpreted by the vertex shader.
+
+To do that, we inspect the Vertex Attribute Formats section in RenderDoc. Here, we can see the actual formats and buffer bindings being used for the two vertex attributes:
+
+vPosition (vertex coordinates)
+
+vColor (vertex colors)
+
+By checking this panel, we can confirm whether the attributes are reading from the correct buffer slot, with the correct offset and stride, or whether both attributes are mistakenly reading from the same region of the buffer.
+
+The screenshot below shows the Vertex Attribute Formats panel from RenderDoc for the selected draw call. This view lists the buffer slot, format, stride, and offset used for each vertex attribute. By inspecting these values for vPosition and vColor, we can verify whether each attribute is sourcing data from the correct region of the vertex buffer.
+![VS input](ss9.png)
+
+From the screenshot, we can clearly identify the root cause of the broken output.
+Both vertex attributes vPosition and vColor are bound to the same buffer slot and the same offset (0).
+
+However, in our VBO layout, the first half of the buffer contains vertex positions, and the second half contains vertex colors.
+By using an offset of 0 for both attributes, the GPU ends up reading position data as color data for vColor.
+
+As a result, the vertex shader receives incorrect color values, which leads to the distorted and unexpected visual output seen earlier.
+
+![code image](ss10.png)
+
+So, from the above screenshot, can we guess what the correct BUFFER_OFFSET for vColor should be?
+
+Yes — it should be "sizeof(v_positions)", because the color data is stored immediately after the position data in the VBO.
+Currently, both vPosition and vColor are reading from offset 0, which causes the color attribute to fetch vertex position data instead of actual color values.
+
+In other words, vColor must start reading from the second half of the buffer, not from the beginning.
+This explains why the output was breaking.
+
+Now, after making the fix, we verify whether the output is rendered correctly.
+
+We recompile and rerun the application after setting the correct buffer offset for vColor.
+Upon inspection in RenderDoc, vColor is now bound to the correct offset in the vertex buffer, and the Vertex Attribute Formats panel reflects this corrected state.
+
+The rendered output is now correct, as shown in the screenshot below, confirming that the bug has been successfully fixed.
+
+![Final output](ss11.png)
